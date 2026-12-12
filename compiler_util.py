@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 import subprocess
 
 from payload_layout import *
@@ -7,6 +8,13 @@ ROOT = Path(__file__).resolve().parent
 A64_TARGET = "aarch64-none-elf"
 C_FLAGS = ("-O2", "-ffreestanding", "-mgeneral-regs-only", "-mstrict-align",
            "-fno-stack-protector")
+
+def _find_lld() -> str:
+    # LLVM ships the linker as ld.lld on Linux/macOS and ld.lld.exe on Windows.
+    for name in ("ld.lld", "ld.lld.exe"):
+        if path := shutil.which(name):
+            return path
+    raise FileNotFoundError("ld.lld not found on PATH; install LLVM/LLD")
 
 def address_defines(name: str, address: int) -> dict[str, int]:
     return {f"{name}_LO": address & 0xffff, f"{name}_HI": address >> 16}
@@ -46,7 +54,7 @@ def compile_a64(output: Path) -> tuple[bytes, bytes]:
         f"--defsym=A64_ENTRY_OFFSET={A64_ENTRY_OFFSET:#x}",
         f"--defsym=MAIN_ENTRY_OFFSET={MAIN_ENTRY_OFFSET:#x}",
     ]
-    subprocess.run(["ld.lld.exe", "-m", "aarch64elf", "-T",
+    subprocess.run([_find_lld(), "-m", "aarch64elf", "-T",
                     str(ROOT / "src/a64.ld"), *layout_symbols, "-o", str(elf),
                     *map(str, objects)], check=True)
     return (extract_binary(elf, output / "a64_entry.bin", ".entry"),
